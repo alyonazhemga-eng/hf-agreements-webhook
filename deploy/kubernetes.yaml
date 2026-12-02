@@ -1,0 +1,93 @@
+# Замените image перед применением. Secret huntflow-agreements создаётся отдельно.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: huntflow-agreements
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: huntflow-agreements
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: huntflow-agreements
+  template:
+    metadata:
+      labels:
+        app: huntflow-agreements
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: 10001
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: webhook
+          image: registry.example.com/internal/hf-agreements-webhook:0.1
+          envFrom:
+            - secretRef:
+                name: huntflow-agreements
+          env:
+            - name: HUNTFLOW_ACCOUNT_ID
+              value: "185154"
+            - name: HUNTFLOW_STAGE_IDS
+              value: "154966"
+            - name: HUNTFLOW_PILOT_VACANCY
+              value: "4361382"
+            - name: HUNTFLOW_SEND_EMAIL
+              value: "0"
+            - name: HUNTFLOW_DB
+              value: /data/queue.sqlite3
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          volumeMounts:
+            - name: queue
+              mountPath: /data
+      volumes:
+        - name: queue
+          persistentVolumeClaim:
+            claimName: huntflow-agreements
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: huntflow-agreements
+spec:
+  selector:
+    app: huntflow-agreements
+  ports:
+    - port: 8080
+      targetPort: http
